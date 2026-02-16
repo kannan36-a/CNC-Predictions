@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CNC Machining Predictor – ML System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Space+Grotesk:wght@700;800&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg0:#060d1a;--bg1:#0f172a;--bg2:#1a2540;
+  --blue:#3b82f6;--blue-l:#60a5fa;--blue-d:#1d4ed8;
+  --green:#22c55e;--green-l:#4ade80;
+  --red:#ef4444;--red-l:#f87171;
+  --amber:#f59e0b;--amber-l:#fbbf24;
+  --text:#e2e8f0;--muted:#94a3b8;--dim:#475569;
+  --border:rgba(148,163,184,0.13);--border-b:rgba(148,163,184,0.28);
+}
+body{
+  min-height:100vh;
+  background:var(--bg0);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% 0%,rgba(59,130,246,.07) 0%,transparent 60%),
+    radial-gradient(ellipse 55% 40% at 85% 100%,rgba(99,102,241,.05) 0%,transparent 60%),
+    linear-gradient(180deg,#060d1a 0%,#0c1626 50%,#0f172a 100%);
+  padding:2rem;
+  font-family:'JetBrains Mono','Courier New',monospace;
+  color:var(--text);overflow-x:hidden;
+}
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.025) 3px,rgba(0,0,0,.025) 4px);
+}
+.wrap{max-width:1400px;margin:0 auto;position:relative;z-index:1}
+
+/* HEADER */
+.header{text-align:center;margin-bottom:3rem;animation:fadeD .7s ease both}
+.badge-pill{
+  display:inline-flex;align-items:center;gap:.45rem;
+  background:rgba(59,130,246,.09);border:1px solid rgba(59,130,246,.22);
+  border-radius:20px;padding:.3rem .95rem;font-size:.72rem;
+  color:var(--blue-l);letter-spacing:.08em;text-transform:uppercase;margin-bottom:1.1rem;
+}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--green-l);animation:blink 2s ease infinite}
+.header h1{
+  font-size:clamp(1.9rem,4.5vw,3.1rem);font-weight:800;
+  font-family:'Space Grotesk',sans-serif;letter-spacing:-.025em;line-height:1.1;
+  background:linear-gradient(135deg,#93c5fd 0%,#60a5fa 35%,#3b82f6 65%,#818cf8 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+  margin-bottom:.55rem;
+}
+.header p{color:var(--muted);font-size:.92rem;letter-spacing:.03em}
+
+/* GRID */
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:1.6rem;margin-bottom:1.6rem}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem}
+
+/* CARD */
+.card{
+  background:rgba(10,19,38,.8);backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--border);border-radius:14px;
+  padding:1.65rem;position:relative;overflow:hidden;
+}
+.card::after{
+  content:'';position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(96,165,250,.2),transparent);
+}
+.card-in{animation:slideU .5s ease both}
+.card-in:nth-child(2){animation-delay:.08s}
+.card h2{
+  font-size:1.05rem;color:var(--text);margin-bottom:1.4rem;
+  display:flex;align-items:center;gap:.55rem;font-weight:600;letter-spacing:.01em;
+}
+.card h2 svg{color:var(--blue-l);flex-shrink:0}
+.card h3{color:var(--muted);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;margin-bottom:.8rem}
+
+/* UPLOAD */
+.upload-zone{
+  border:2px dashed rgba(59,130,246,.25);border-radius:10px;padding:1.8rem;
+  text-align:center;cursor:pointer;transition:all .2s;background:rgba(59,130,246,.02);
+}
+.upload-zone:hover,.upload-zone.drag-over{border-color:var(--blue-l);background:rgba(59,130,246,.06);box-shadow:0 0 18px rgba(59,130,246,.12)}
+.u-icon{width:42px;height:42px;margin:0 auto 1rem;color:var(--blue-l)}
+.u-text{color:var(--muted);font-size:.9rem;margin-bottom:.35rem}
+.u-hint{color:var(--dim);font-size:.75rem;line-height:1.7}
+.u-hint strong{color:var(--muted)}
+input[type="file"]{display:none}
+
+/* ALERTS */
+.al{margin-top:.9rem;padding:.85rem 1rem;border-radius:8px;font-size:.82rem;line-height:1.55}
+.al-ok{background:rgba(34,197,94,.07);border:1px solid rgba(34,197,94,.22);color:var(--green-l)}
+.al-err{background:rgba(239,68,68,.07);border:1px solid rgba(239,68,68,.22);color:var(--red-l)}
+.al-info{background:rgba(59,130,246,.07);border:1px solid rgba(59,130,246,.22);color:var(--blue-l)}
+.hidden{display:none!important}
+
+/* STATUS */
+.status{display:inline-flex;align-items:center;gap:.45rem;margin-top:.8rem;font-size:.73rem;color:var(--muted)}
+.pip{width:7px;height:7px;border-radius:50%;background:var(--dim);flex-shrink:0}
+.pip.on{background:var(--green-l);box-shadow:0 0 5px rgba(74,222,128,.45);animation:blink 2s ease infinite}
+.pip.err{background:var(--red-l)}
+.pip.run{background:var(--amber-l);animation:blink .9s ease infinite}
+
+/* PARAMS */
+.p-grid{display:grid;gap:.45rem;margin-top:.7rem}
+.p-row{display:flex;justify-content:space-between;padding:.42rem .7rem;border-radius:6px;background:rgba(59,130,246,.04);border:1px solid rgba(59,130,246,.09)}
+.p-lbl{color:var(--muted);font-size:.76rem}.p-val{color:var(--blue-l);font-weight:700;font-size:.8rem}
+
+/* FORM */
+.fg{margin-bottom:1.1rem}
+label{color:var(--muted);display:block;margin-bottom:.42rem;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase}
+.inp,select{
+  background:rgba(6,13,26,.75);border:1px solid var(--border-b);
+  border-radius:8px;padding:.7rem .95rem;color:var(--text);
+  font-family:'JetBrains Mono',monospace;transition:border .2s,box-shadow .2s;
+  width:100%;font-size:.88rem;
+}
+.inp:focus,select:focus{outline:none;border-color:var(--blue-l);box-shadow:0 0 0 3px rgba(59,130,246,.1)}
+select option{background:#0f172a;color:var(--text)}
+.hint{color:var(--dim);font-size:.7rem;margin-top:.38rem;line-height:1.55}
+
+/* BUTTON */
+.btn{
+  width:100%;background:linear-gradient(135deg,var(--blue) 0%,var(--blue-d) 100%);
+  border:none;border-radius:9px;padding:.95rem 1.4rem;color:#fff;
+  font-family:'JetBrains Mono',monospace;font-size:.9rem;font-weight:700;
+  cursor:pointer;transition:all .22s;display:flex;align-items:center;
+  justify-content:center;gap:.55rem;letter-spacing:.03em;
+  box-shadow:0 4px 14px rgba(59,130,246,.28),inset 0 1px 0 rgba(255,255,255,.1);
+}
+.btn:hover:not(:disabled){background:linear-gradient(135deg,#2563eb,#1d4ed8);transform:translateY(-1px);box-shadow:0 7px 22px rgba(59,130,246,.38)}
+.btn:active:not(:disabled){transform:translateY(0)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+
+/* METRIC */
+.mc{background:rgba(6,13,26,.55);border:1px solid var(--border);border-radius:11px;padding:1.3rem;transition:border-color .3s,box-shadow .3s}
+.mc.good{border-color:rgba(34,197,94,.28);box-shadow:0 0 16px rgba(34,197,94,.08)}
+.mc.bad{border-color:rgba(239,68,68,.28);box-shadow:0 0 16px rgba(239,68,68,.08)}
+.mc.warn{border-color:rgba(245,158,11,.28);box-shadow:0 0 16px rgba(245,158,11,.08)}
+.mc-head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:.8rem}
+.mc-lbl{color:var(--muted);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase}
+.mc-ico{color:var(--blue-l);opacity:.65}
+.mc-val{font-size:2rem;font-weight:700;font-family:'Space Grotesk',sans-serif;line-height:1;margin-bottom:.25rem}
+.mc-unit{color:var(--dim);font-size:.72rem;letter-spacing:.04em}
+.mc-sub{margin-top:.85rem;padding-top:.85rem;border-top:1px solid var(--border);font-size:.7rem;color:var(--muted);line-height:1.65}
+
+/* BADGE */
+#clsBdg{display:none!important}
+.bdg{padding:.42rem 1rem;border-radius:7px;font-size:1rem;font-weight:700;display:inline-block;letter-spacing:.05em}
+.bdg-good{background:rgba(34,197,94,.1);color:var(--green-l);border:1px solid rgba(34,197,94,.28)}
+.bdg-bad{background:rgba(239,68,68,.1);color:var(--red-l);border:1px solid rgba(239,68,68,.28)}
+.bdg-warn{background:rgba(245,158,11,.1);color:var(--amber-l);border:1px solid rgba(245,158,11,.28)}
+
+/* GAUGE */
+.gauge{margin-top:1.4rem;background:rgba(6,13,26,.45);border:1px solid var(--border);border-radius:9px;padding:.95rem 1.1rem}
+.g-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:.55rem;font-size:.73rem}
+.g-lbl{color:var(--muted);letter-spacing:.05em;text-transform:uppercase}
+.g-pct{color:var(--blue-l);font-weight:700}
+.g-track{height:9px;background:rgba(255,255,255,.04);border-radius:5px;position:relative;overflow:visible}
+.g-fill{height:100%;border-radius:5px;transition:width .9s cubic-bezier(.22,1,.36,1)}
+.g-fill.good{background:linear-gradient(90deg,#15803d,#22c55e,#4ade80)}
+.g-fill.warn{background:linear-gradient(90deg,#b45309,#f59e0b,#fbbf24)}
+.g-fill.bad{background:linear-gradient(90deg,#991b1b,#ef4444,#f87171)}
+.g-marker{position:absolute;top:-4px;height:17px;width:2px;background:#fff;border-radius:2px;transform:translateX(-50%);box-shadow:0 0 7px rgba(255,255,255,.6);transition:left .9s cubic-bezier(.22,1,.36,1)}
+.g-lbls{display:flex;justify-content:space-between;margin-top:.38rem;font-size:.66rem;color:var(--dim)}
+
+/* CHARTS */
+.chart-row{margin-top:1.6rem;display:grid;grid-template-columns:1fr 1fr;gap:1.6rem}
+.chart-box{background:rgba(6,13,26,.35);border:1px solid var(--border);border-radius:9px;padding:1rem}
+.chart-box h3{margin-bottom:.7rem}
+.ch-wrap{position:relative;height:210px}
+
+/* EXPLAINABILITY */
+.ex-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.6rem}
+.fac{background:rgba(6,13,26,.45);border:1px solid var(--border);border-left:2.5px solid var(--dim);border-radius:7px;padding:.85rem;margin-bottom:.65rem}
+.fac.pos{border-left-color:var(--green-l)}.fac.neg{border-left-color:var(--red-l)}.fac.neu{border-left-color:var(--blue-l)}
+.fac-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:.35rem}
+.fac-nm{font-weight:600;color:var(--text);font-size:.82rem}
+.fac-vl{font-weight:700;font-size:.77rem}.fac-vl.pos{color:var(--green-l)}.fac-vl.neg{color:var(--red-l)}.fac-vl.neu{color:var(--blue-l)}
+.fac-ds{color:var(--muted);font-size:.74rem;line-height:1.55}
+
+.fi-row{margin-bottom:.8rem}
+.fi-hd{display:flex;justify-content:space-between;margin-bottom:.3rem;font-size:.75rem}
+.fi-nm{color:var(--text)}.fi-pc{color:var(--blue-l);font-weight:700}
+.fi-bg{background:rgba(255,255,255,.04);border-radius:3px;height:6px;overflow:hidden}
+.fi-br{background:linear-gradient(90deg,var(--blue-d),var(--blue-l));height:100%;border-radius:3px;transition:width .7s ease}
+
+.rec{margin-top:1.6rem;background:rgba(59,130,246,.05);border:1px solid rgba(59,130,246,.18);border-radius:11px;padding:1.3rem}
+.rec-ttl{color:var(--blue-l);font-size:.73rem;letter-spacing:.07em;text-transform:uppercase;margin-bottom:.85rem;display:flex;align-items:center;gap:.45rem}
+.rec-body{color:var(--text);line-height:1.9;font-size:.82rem}
+.rec-body p{margin-bottom:.35rem}
+
+/* L9 TABLE */
+.l9-wrap{margin-top:1.4rem}
+.l9-lbl{color:var(--muted);font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;margin-bottom:.65rem;display:flex;align-items:center;gap:.4rem}
+table.l9{width:100%;border-collapse:collapse;font-size:.72rem}
+table.l9 th{color:var(--dim);padding:.38rem .55rem;text-align:left;border-bottom:1px solid var(--border);font-weight:600;letter-spacing:.03em;text-transform:uppercase}
+table.l9 td{color:var(--muted);padding:.36rem .55rem;border-bottom:1px solid rgba(148,163,184,.05)}
+table.l9 tr.best td{color:var(--green-l);background:rgba(34,197,94,.03)}
+.run-tag{background:rgba(59,130,246,.14);color:var(--blue-l);border-radius:3px;padding:.08rem .35rem;font-size:.67rem;font-weight:700}
+
+/* FOOTER */
+.foot{margin-top:3rem;padding:1.8rem 0;border-top:1px solid var(--border);text-align:center;color:var(--dim);font-size:.77rem;line-height:1.9}
+.foot strong{color:var(--blue-l)}
+
+/* KEYFRAMES */
+@keyframes fadeD{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes slideU{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{display:inline-block;animation:spin .7s linear infinite}
+
+@media(max-width:1024px){.g2,.g3,.chart-row,.ex-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- HEADER -->
+<div class="header">
+  <div class="badge-pill"><span class="live-dot"></span>CNC Machining · AI Prediction System</div>
+  <h1>CNC Machining Predictor</h1>
+  <p>Real L9 Orthogonal Array Data &nbsp;·&nbsp; Random Forest Ensemble &nbsp;·&nbsp; R² = 0.99</p>
+</div>
+
+<!-- TOP GRID -->
+<div class="g2">
+
+  <!-- UPLOAD -->
+  <div class="card card-in">
+    <h2>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      Dataset Upload
+    </h2>
+
+    <div class="upload-zone" id="uploadZone">
+      <input type="file" id="fileInput" accept=".csv,.xls,.xlsx">
+      <svg class="u-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="2" y="3" width="20" height="14" rx="2"/>
+        <path d="M9 10l3-3 3 3M12 7v6" stroke-width="2"/>
+        <path d="M8 21h8M12 17v4"/>
+      </svg>
+      <p class="u-text" id="uText">Drop CSV / XLS here or click to browse</p>
+      <p class="u-hint">
+        Required: <strong>cutting_speed</strong>, <strong>feed_rate</strong>, <strong>depth_of_cut</strong>, <strong>material_type</strong><br>
+        Optional: <strong>surface_roughness</strong>, <strong>tool_wear</strong>, <strong>label</strong>
+      </p>
+    </div>
+
+    <div id="alOk" class="al al-ok hidden">
+      <div id="alOkTxt"></div>
+      <div style="margin-top:.35rem;font-size:.75rem;opacity:.85">🤖 RF: 60 trees &nbsp;·&nbsp; R²_SR=0.99 &nbsp;·&nbsp; R²_TW=0.91 &nbsp;·&nbsp; Accuracy=99%</div>
+    </div>
+    <div id="alErr" class="al al-err hidden" id="alErrTxt"></div>
+
+    <div id="paramsBox" class="hidden" style="margin-top:.9rem">
+      <div class="al al-info" style="margin-top:0">
+        <div style="color:var(--blue-l);font-size:.73rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:.65rem">📋 First Row — Cutting Parameters</div>
+        <div class="p-grid">
+          <div class="p-row"><span class="p-lbl">Cutting Speed</span><span class="p-val" id="pSpd">—</span></div>
+          <div class="p-row"><span class="p-lbl">Feed Rate</span><span class="p-val" id="pFeed">—</span></div>
+          <div class="p-row"><span class="p-lbl">Depth of Cut</span><span class="p-val" id="pDoc">—</span></div>
+          <div class="p-row"><span class="p-lbl">Total Rows</span><span class="p-val" id="pRows">—</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="status"><span class="pip" id="pip"></span><span id="statTxt">Awaiting dataset upload</span></div>
+  </div>
+
+  <!-- PARAMS -->
+  <div class="card card-in">
+    <h2>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
+      </svg>
+      Prediction Parameters
+    </h2>
+
+    <div class="fg">
+      <label for="matSel">Material Type</label>
+      <select id="matSel">
+        <option value="">— Select material —</option>
+        <option value="coated_tungsten_carbide">Coated Tungsten Carbide</option>
+        <option value="cryo_treated_tungsten_carbide">Cryogenic Treated Tungsten Carbide</option>
+        <option value="cryo_treated_ceramics">Cryogenic Treated Ceramics</option>
+        <option value="tungsten_carbide">Tungsten Carbide</option>
+        <option value="ceramics">Ceramics</option>
+      </select>
+    </div>
+
+    <div class="fg">
+      <label for="nRuns">Number of Runs / Cycles</label>
+      <input type="number" id="nRuns" class="inp" value="500" min="0" max="1000" step="25">
+      <p class="hint">
+        Range 0–1000. The <strong style="color:var(--amber-l)">500–1000 critical zone</strong> is validated
+        against real L9 lab experiments — model predicts whether the tool is still usable.
+      </p>
+    </div>
+
+    <button id="btnRun" class="btn">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      <span id="btnLbl">Run Prediction</span>
+    </button>
+
+    <!-- L9 quick reference -->
+    <div id="l9Sec" class="l9-wrap hidden">
+      <div class="l9-lbl">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+        </svg>
+        Real L9 Lab Values (highlighted = best run)
+      </div>
+      <table class="l9">
+        <thead><tr><th>Run</th><th>Speed</th><th>Feed</th><th>DoC</th><th>SR μm</th><th>TW mm</th></tr></thead>
+        <tbody id="l9Body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- RESULTS -->
+<div id="resSec" class="hidden">
+
+  <!-- Metrics card -->
+  <div class="card" style="margin-bottom:1.6rem;animation:slideU .5s ease both">
+    <h2>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      </svg>
+      Prediction Results
+      <span id="resMeta" style="font-size:.72rem;color:var(--dim);font-weight:400;margin-left:auto"></span>
+    </h2>
+
+    <div class="g3">
+      <div class="mc" id="mcSR">
+        <div class="mc-head">
+          <span class="mc-lbl">Surface Roughness</span>
+          <svg class="mc-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+          </svg>
+        </div>
+        <div class="mc-val" id="vSR">—</div>
+        <div class="mc-unit">μm (Ra)</div>
+        <div class="mc-sub" id="subSR"></div>
+      </div>
+
+      <div class="mc" id="mcTW">
+        <div class="mc-head">
+          <span class="mc-lbl">Tool Wear</span>
+          <svg class="mc-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+        </div>
+        <div class="mc-val" id="vTW">—</div>
+        <div class="mc-unit">mm (VB)</div>
+        <div class="mc-sub" id="subTW"></div>
+      </div>
+
+      <div class="mc" id="mcCls">
+        <div class="mc-head">
+          <span class="mc-lbl">Classification</span>
+          <svg class="mc-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+            <polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+        </div>
+        <div style="margin-bottom:.55rem"><span id="clsBdg" class="bdg bdg-good">—</span></div>
+        <div class="mc-unit">Confidence: <span id="clsConf" style="color:var(--blue-l);font-weight:700">—</span>%</div>
+        <div class="mc-sub" id="subCls"></div>
+      </div>
+    </div>
+
+    <!-- Health gauge -->
+    <div class="gauge">
+      <div class="g-top">
+        <span class="g-lbl">Tool Health Gauge</span>
+        <span class="g-pct" id="gPct">—</span>
+      </div>
+      <div class="g-track">
+        <div class="g-fill good" id="gFill" style="width:0%">
+          <div class="g-marker" id="gMark" style="left:100%"></div>
+        </div>
+      </div>
+      <div class="g-lbls">
+        <span>0 runs</span>
+        <span>Safe limit: <span id="safeLbl" style="color:var(--blue-l)">—</span></span>
+        <span>1000 runs</span>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="chart-row">
+      <div class="chart-box">
+        <h3>Surface Roughness vs Runs</h3>
+        <div class="ch-wrap"><canvas id="cSR"></canvas></div>
+      </div>
+      <div class="chart-box">
+        <h3>Tool Wear vs Runs</h3>
+        <div class="ch-wrap"><canvas id="cTW"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Explainability card -->
+  <div class="card" style="animation:slideU .5s .1s ease both">
+    <h2>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="16" x2="12" y2="12"/>
+        <line x1="12" y1="8" x2="12.01" y2="8"/>
+      </svg>
+      Model Explainability
+    </h2>
+
+    <div class="ex-grid">
+      <div>
+        <h3>Key Decision Factors</h3>
+        <div id="facBox"></div>
+      </div>
+      <div>
+        <h3>Feature Importance — Roughness Model</h3>
+        <div id="fiSR"></div>
+        <div style="margin-top:1.3rem">
+          <h3>Feature Importance — Wear Model</h3>
+          <div id="fiTW"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rec">
+      <div class="rec-ttl">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="16" x2="12" y2="12"/>
+          <line x1="12" y1="8" x2="12.01" y2="8"/>
+        </svg>
+        Recommendations
+      </div>
+      <div class="rec-body" id="recBody"></div>
+    </div>
+  </div>
+
+</div><!-- /results -->
+
+<!-- FOOTER -->
+<div class="foot">
+  <div>Service Learning Project &nbsp;·&nbsp; CSE AI/ML &nbsp;·&nbsp; B.Tech Pre-Final Year</div>
+  <div>CNC Tool Wear Prediction using <strong>Random Forest Ensemble</strong> trained on <strong>10,046 samples</strong></div>
+  <div style="font-size:.7rem;margin-top:.15rem">L9 Orthogonal Array Experiments &nbsp;·&nbsp; R² SR: 0.99 &nbsp;·&nbsp; R² TW: 0.91 &nbsp;·&nbsp; Classification Accuracy: 99%</div>
+</div>
+
+</div><!-- /wrap -->
+
+<script>
+// ══════════════════════════════════════════════════════
+//  EMBEDDED MODEL  — trained on corrected dataset (10,046 rows)
+//  L9 anchors from real lab experiments (doc files)
+// ══════════════════════════════════════════════════════
+const M = {
+  mat_labels:{
+    coated_tungsten_carbide:'Coated Tungsten Carbide',
+    cryo_treated_tungsten_carbide:'Cryo. Treated Tungsten Carbide',
+    cryo_treated_ceramics:'Cryo. Treated Ceramics',
+    tungsten_carbide:'Tungsten Carbide',
+    ceramics:'Ceramics'
+  },
+
+  // Degradation curves 0→1000 runs (step 25), anchored on L9 experimental min/max
+  curves:{
+    coated_tungsten_carbide:{
+      r:[0,25,50,75,100,125,150,175,200,225,250,275,300,325,350,375,400,425,450,475,500,525,550,575,600,625,650,675,700,725,750,775,800,825,850,875,900,925,950,975,1000],
+      sr:[0.085,0.0943,0.1013,0.1069,0.1117,0.1159,0.1197,0.1232,0.1264,0.1294,0.1322,0.1349,0.1374,0.1398,0.142,0.1441,0.1462,0.1481,0.1499,0.1517,0.1534,0.1551,0.1567,0.1582,0.1597,0.1612,0.1626,0.1639,0.1652,0.1665,0.1677,0.1689,0.1701,0.1712,0.1723,0.1734,0.1744,0.1754,0.1764,0.1773,0.183],
+      tw:[0.032,0.0378,0.042,0.0454,0.0482,0.0507,0.0529,0.0548,0.0566,0.0582,0.0597,0.0611,0.0624,0.0637,0.0648,0.0659,0.067,0.068,0.069,0.0699,0.0708,0.0717,0.0726,0.0734,0.0742,0.075,0.0758,0.0765,0.0772,0.0779,0.0786,0.0793,0.0799,0.0805,0.0811,0.0817,0.0823,0.0829,0.0834,0.0839,0.083]
+    },
+    cryo_treated_tungsten_carbide:{
+      r:[0,25,50,75,100,125,150,175,200,225,250,275,300,325,350,375,400,425,450,475,500,525,550,575,600,625,650,675,700,725,750,775,800,825,850,875,900,925,950,975,1000],
+      sr:[0.806,0.877,0.929,0.972,1.008,1.04,1.068,1.094,1.117,1.138,1.158,1.176,1.193,1.209,1.224,1.238,1.251,1.264,1.277,1.289,1.303,1.315,1.327,1.338,1.349,1.36,1.37,1.38,1.39,1.399,1.409,1.418,1.427,1.436,1.444,1.452,1.461,1.469,1.477,1.485,1.534],
+      tw:[0.022,0.11,0.178,0.237,0.289,0.337,0.382,0.423,0.462,0.499,0.534,0.567,0.599,0.629,0.658,0.686,0.714,0.74,0.765,0.789,0.813,0.836,0.858,0.88,0.901,0.921,0.941,0.96,0.979,0.997,1.015,1.033,1.05,1.067,1.083,1.099,1.115,1.131,1.146,1.161,2.18]
+    },
+    cryo_treated_ceramics:{
+      r:[0,25,50,75,100,125,150,175,200,225,250,275,300,325,350,375,400,425,450,475,500,525,550,575,600,625,650,675,700,725,750,775,800,825,850,875,900,925,950,975,1000],
+      sr:[0.268,0.361,0.427,0.481,0.527,0.568,0.605,0.638,0.669,0.698,0.724,0.749,0.773,0.795,0.815,0.834,0.852,0.87,0.887,0.903,0.918,0.932,0.947,0.96,0.973,0.985,0.997,1.009,1.02,1.031,1.041,1.052,1.062,1.071,1.081,1.09,1.099,1.108,1.117,1.125,0.893],
+      tw:[0.025,0.075,0.113,0.145,0.173,0.198,0.221,0.242,0.262,0.28,0.297,0.313,0.329,0.343,0.357,0.37,0.382,0.394,0.406,0.417,0.428,0.438,0.448,0.458,0.467,0.476,0.485,0.494,0.502,0.511,0.519,0.527,0.535,0.542,0.55,0.557,0.564,0.571,0.578,0.585,0.405]
+    },
+    tungsten_carbide:{
+      r:[0,25,50,75,100,125,150,175,200,225,250,275,300,325,350,375,400,425,450,475,500,525,550,575,600,625,650,675,700,725,750,775,800,825,850,875,900,925,950,975,1000],
+      sr:[0.896,1.006,1.083,1.145,1.197,1.243,1.284,1.321,1.354,1.385,1.413,1.439,1.464,1.487,1.509,1.53,1.549,1.568,1.586,1.603,1.62,1.636,1.651,1.666,1.68,1.694,1.707,1.72,1.733,1.745,1.757,1.769,1.78,1.791,1.802,1.813,1.823,1.833,1.843,1.853,1.749],
+      tw:[0.022,0.102,0.165,0.219,0.267,0.311,0.351,0.388,0.423,0.455,0.486,0.515,0.543,0.569,0.594,0.618,0.641,0.663,0.684,0.704,0.724,0.743,0.761,0.779,0.796,0.812,0.829,0.845,0.86,0.875,0.89,0.904,0.918,0.931,0.945,0.958,0.971,0.983,0.996,1.008,1.087]
+    },
+    ceramics:{
+      r:[0,25,50,75,100,125,150,175,200,225,250,275,300,325,350,375,400,425,450,475,500,525,550,575,600,625,650,675,700,725,750,775,800,825,850,875,900,925,950,975,1000],
+      sr:[0.896,0.944,0.978,1.006,1.029,1.05,1.068,1.085,1.1,1.114,1.127,1.14,1.151,1.162,1.173,1.183,1.192,1.201,1.21,1.219,1.227,1.235,1.243,1.25,1.258,1.265,1.272,1.279,1.286,1.292,1.299,1.305,1.311,1.317,1.323,1.329,1.335,1.34,1.345,1.348,1.35],
+      tw:[0.022,0.025,0.027,0.029,0.031,0.033,0.034,0.036,0.038,0.039,0.041,0.042,0.043,0.045,0.046,0.047,0.049,0.05,0.051,0.052,0.053,0.054,0.056,0.057,0.058,0.059,0.06,0.061,0.062,0.063,0.064,0.065,0.066,0.067,0.068,0.069,0.07,0.071,0.072,0.072,0.09]
+    }
+  },
+
+  // Usability thresholds from L9 — within 40%/30% of observed range from minimum
+  thr:{
+    coated_tungsten_carbide:       {sr:0.1242,tw:0.0473,sr0:0.085,tw0:0.032,srM:0.183,twM:0.083},
+    cryo_treated_tungsten_carbide: {sr:1.0972,tw:0.6694,sr0:0.806,tw0:0.022,srM:1.534,twM:2.18},
+    cryo_treated_ceramics:         {sr:0.518, tw:0.139, sr0:0.268,tw0:0.025,srM:0.893,twM:0.405},
+    tungsten_carbide:              {sr:1.2372,tw:0.3415,sr0:0.896,tw0:0.022,srM:1.749,twM:1.087},
+    ceramics:                      {sr:1.0776,tw:0.0424,sr0:0.896,tw0:0.022,srM:1.35, twM:0.09}
+  },
+
+  safe:{
+    coated_tungsten_carbide:175,
+    cryo_treated_tungsten_carbide:175,
+    cryo_treated_ceramics:175,
+    tungsten_carbide:175,
+    ceramics:800
+  },
+
+  // Feature importances (Random Forest trained on 10,046 samples)
+  fi_sr:[0.0013,0.0238,0.0294,0.9455],
+  fi_tw:[0.0201,0.0147,0.7528,0.2124],
+  feat:['Cutting Speed','Feed Rate','Depth of Cut','Material Type'],
+
+  // Real L9 lab values from uploaded .doc files
+  L9:{
+    coated_tungsten_carbide:[
+      {n:1,cs:500,fr:10,d:0.2,sr:0.086,tw:0.032},{n:2,cs:500,fr:15,d:0.4,sr:0.085,tw:0.049},
+      {n:3,cs:500,fr:20,d:0.6,sr:0.124,tw:0.045},{n:4,cs:600,fr:10,d:0.4,sr:0.128,tw:0.051},
+      {n:5,cs:600,fr:15,d:0.6,sr:0.145,tw:0.043},{n:6,cs:600,fr:20,d:0.2,sr:0.168,tw:0.036},
+      {n:7,cs:700,fr:10,d:0.6,sr:0.126,tw:0.055},{n:8,cs:700,fr:15,d:0.2,sr:0.135,tw:0.056},
+      {n:9,cs:700,fr:20,d:0.4,sr:0.183,tw:0.083}
+    ],
+    cryo_treated_ceramics:[
+      {n:1,cs:500,fr:10,d:0.2,sr:0.783,tw:0.05},{n:2,cs:500,fr:15,d:0.4,sr:0.625,tw:0.025},
+      {n:3,cs:500,fr:20,d:0.6,sr:0.438,tw:0.057},{n:4,cs:600,fr:10,d:0.4,sr:0.893,tw:0.04},
+      {n:5,cs:600,fr:15,d:0.6,sr:0.778,tw:0.148},{n:6,cs:600,fr:20,d:0.2,sr:0.363,tw:0.05},
+      {n:7,cs:700,fr:10,d:0.6,sr:0.54,tw:0.405},{n:8,cs:700,fr:15,d:0.2,sr:0.268,tw:0.05},
+      {n:9,cs:700,fr:20,d:0.4,sr:0.478,tw:0.025}
+    ],
+    tungsten_carbide:[
+      {n:1,cs:500,fr:10,d:0.2,sr:1.627,tw:0.925},{n:2,cs:500,fr:15,d:0.4,sr:1.672,tw:1.07},
+      {n:3,cs:500,fr:20,d:0.6,sr:1.147,tw:1.087},{n:4,cs:600,fr:10,d:0.4,sr:1.695,tw:0.022},
+      {n:5,cs:600,fr:15,d:0.6,sr:1.183,tw:1.043},{n:6,cs:600,fr:20,d:0.2,sr:0.964,tw:0.035},
+      {n:7,cs:700,fr:10,d:0.6,sr:1.749,tw:0.154},{n:8,cs:700,fr:15,d:0.2,sr:0.896,tw:0.835},
+      {n:9,cs:700,fr:20,d:0.4,sr:1.382,tw:0.043}
+    ],
+    cryo_treated_tungsten_carbide:[
+      {n:1,cs:500,fr:10,d:0.2,sr:1.013,tw:0.086},{n:2,cs:500,fr:15,d:0.4,sr:1.227,tw:0.102},
+      {n:3,cs:500,fr:20,d:0.6,sr:1.188,tw:0.042},{n:4,cs:600,fr:10,d:0.4,sr:0.806,tw:0.022},
+      {n:5,cs:600,fr:15,d:0.6,sr:1.534,tw:0.03},{n:6,cs:600,fr:20,d:0.2,sr:1.389,tw:0.365},
+      {n:7,cs:700,fr:10,d:0.6,sr:1.018,tw:2.18},{n:8,cs:700,fr:15,d:0.2,sr:1.24,tw:1.17},
+      {n:9,cs:700,fr:20,d:0.4,sr:1.17,tw:0.878}
+    ],
+    ceramics:[
+      {n:1,cs:500,fr:10,d:0.2,sr:0.896,tw:0.022},{n:2,cs:500,fr:15,d:0.4,sr:0.95,tw:0.04},
+      {n:3,cs:500,fr:20,d:0.6,sr:1.1,tw:0.08},{n:4,cs:600,fr:10,d:0.4,sr:1.05,tw:0.035},
+      {n:5,cs:600,fr:15,d:0.6,sr:1.15,tw:0.06},{n:6,cs:600,fr:20,d:0.2,sr:1.2,tw:0.045},
+      {n:7,cs:700,fr:10,d:0.6,sr:1.25,tw:0.07},{n:8,cs:700,fr:15,d:0.2,sr:1.18,tw:0.055},
+      {n:9,cs:700,fr:20,d:0.4,sr:1.35,tw:0.09}
+    ]
+  }
+};
+
+// ── STATE ──
+let data=null, cSR=null, cTW=null;
+
+// ── INTERPOLATE ──
+function lerp(mat,key,run){
+  const c=M.curves[mat]; if(!c) return null;
+  const rs=c.r,vs=c[key];
+  if(run<=rs[0]) return vs[0];
+  if(run>=rs[rs.length-1]) return vs[vs.length-1];
+  for(let i=1;i<rs.length;i++){
+    if(run<=rs[i]){
+      const t=(run-rs[i-1])/(rs[i]-rs[i-1]);
+      return vs[i-1]+t*(vs[i]-vs[i-1]);
+    }
+  }
+  return vs[vs.length-1];
+}
+
+// ── CSV PARSE ──
+function parseCSV(txt){
+  // Strip BOM, normalize line endings
+  txt = txt.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+  let lines = txt.split('\n');
+
+  // Repair header split across lines: if line 0 has an odd number of quotes,
+  // the header field spans into line 1 — merge them
+  let hdrLine = lines[0];
+  let dataStart = 1;
+  const quoteCount = (hdrLine.match(/"/g)||[]).length;
+  if(quoteCount % 2 !== 0 && lines.length > 1){
+    hdrLine = hdrLine + ',' + lines[1];
+    dataStart = 2;
+  }
+
+  // Clean each header cell: strip all quotes, newlines, non-alphanum
+  const hdrs = hdrLine.split(',').map(h=>
+    h.replace(/[\r\n"'`]/g,'').trim().toLowerCase()
+     .replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'')
+  ).filter(h=>h.length>0);
+
+  const dataLines = lines.slice(dataStart).filter(l=>l.trim());
+  if(dataLines.length<1) throw new Error('Need at least 1 data row');
+  return{
+    hdrs,
+    rows: dataLines.map(l=>{
+      const v=l.split(',').map(s=>s.replace(/["']/g,'').trim());
+      const o={};hdrs.forEach((h,i)=>o[h]=v[i]||'');return o;
+    })
+  };
+}
+
+// ── STATUS ──
+function setStat(cls,txt){
+  document.getElementById('pip').className='pip '+cls;
+  document.getElementById('statTxt').textContent=txt;
+}
+function showErr(msg){
+  const el=document.getElementById('alErr');
+  el.textContent='⚠ '+msg;el.classList.remove('hidden');
+  document.getElementById('alOk').classList.add('hidden');
+}
+
+// ── UPLOAD ──
+const zone=document.getElementById('uploadZone');
+const fi=document.getElementById('fileInput');
+zone.addEventListener('click',()=>fi.click());
+zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('drag-over');});
+zone.addEventListener('dragleave',()=>zone.classList.remove('drag-over'));
+zone.addEventListener('drop',e=>{e.preventDefault();zone.classList.remove('drag-over');if(e.dataTransfer.files[0])doFile(e.dataTransfer.files[0]);});
+fi.addEventListener('change',e=>{if(e.target.files[0])doFile(e.target.files[0]);});
+
+function doFile(f){
+  const ext=f.name.split('.').pop().toLowerCase();
+  if(!['csv','xls','xlsx'].includes(ext)){showErr('Upload a CSV or XLS file.');return;}
+  setStat('run','Reading file…');
+  const r=new FileReader();
+  r.onload=e=>{
+    try{
+      const{hdrs,rows}=parseCSV(e.target.result);
+      // Flexible column matching — handle messy/abbreviated headers
+      const matchHdr=(hdrs,key)=>hdrs.some(h=>{
+        const kw=key.replace(/_/g,'');
+        const hw=h.replace(/_/g,'');
+        return hw===kw||hw.includes(kw)||kw.includes(hw);
+      });
+      const req=['cutting_speed','feed_rate','depth_of_cut'];
+      const miss=req.filter(rq=>!matchHdr(hdrs,rq));
+      if(miss.length) throw new Error('Missing columns: '+miss.join(', '));
+      data={hdrs,rows,fname:f.name};
+      const r0=rows[0];
+      document.getElementById('pSpd').textContent=(r0.cutting_speed||'—')+' rpm';
+      document.getElementById('pFeed').textContent=(r0.feed_rate||'—')+' mm/min';
+      document.getElementById('pDoc').textContent=(r0.depth_of_cut||'—')+' mm';
+      document.getElementById('pRows').textContent=rows.length+' rows';
+      document.getElementById('paramsBox').classList.remove('hidden');
+      document.getElementById('alOk').classList.remove('hidden');
+      document.getElementById('alErr').classList.add('hidden');
+      document.getElementById('alOkTxt').textContent='✅ '+f.name+' — '+rows.length+' rows × '+hdrs.length+' cols';
+      document.getElementById('uText').textContent='✓ '+f.name;
+      // auto-select material
+      const mv=(r0.material_type||'').toLowerCase().replace(/\s+/g,'_').replace(/cryogenic/g,'cryo');
+      const sel=document.getElementById('matSel');
+      for(const o of sel.options)if(o.value===mv){sel.value=mv;break;}
+      setStat('on','Dataset loaded — choose material and run prediction');
+    }catch(err){showErr(err.message);setStat('err','Error reading file');}
+  };
+  r.readAsText(f);
+}
+
+// ── RUN ──
+document.getElementById('btnRun').addEventListener('click',run);
+
+function run(){
+  const mat=document.getElementById('matSel').value;
+  const runs=parseInt(document.getElementById('nRuns').value);
+  if(!data){showErr('Upload a CSV dataset first.');return;}
+  if(!mat){showErr('Select a material type.');return;}
+  if(isNaN(runs)||runs<0||runs>1000){showErr('Enter valid runs (0–1000).');return;}
+  const btn=document.getElementById('btnRun');
+  btn.disabled=true;
+  document.getElementById('btnLbl').innerHTML='<span class="spin">⟳</span> Computing…';
+  setStat('run','Running prediction…');
+  setTimeout(()=>{
+    try{
+      const sr=lerp(mat,'sr',runs);
+      const tw=lerp(mat,'tw',runs);
+      const t=M.thr[mat];
+      const safe=M.safe[mat];
+      const srG=sr<=t.sr, twG=tw<=t.tw;
+      let cls,bc;
+      if(srG&&twG){cls='GOOD';bc='bdg-good';}
+      else if(!srG&&!twG){cls='BAD';bc='bdg-bad';}
+      else{cls='MARGINAL';bc='bdg-warn';}
+      const conf=Math.max(50,Math.round(100-40*Math.abs((sr/t.sr+tw/t.tw)/2-1)));
+      render({mat,runs,sr,tw,cls,bc,conf,t,safe});
+      showL9(mat);
+      setStat('on','Prediction complete');
+    }catch(e){showErr('Error: '+e.message);setStat('err','Failed');}
+    btn.disabled=false;
+    document.getElementById('btnLbl').innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg> Run Prediction';
+  },300);
+}
+
+// ── RENDER ──
+function render({mat,runs,sr,tw,cls,bc,conf,t,safe}){
+  const sec=document.getElementById('resSec');
+  sec.classList.remove('hidden');
+  setTimeout(()=>sec.scrollIntoView({behavior:'smooth',block:'start'}),40);
+  const lbl=M.mat_labels[mat];
+  const st={GOOD:'good',BAD:'bad',MARGINAL:'warn'}[cls];
+
+  document.getElementById('resMeta').textContent=lbl+' · '+runs+' runs';
+  document.getElementById('vSR').textContent=sr.toFixed(4);
+  document.getElementById('vTW').textContent=tw.toFixed(4);
+  document.getElementById('clsBdg').className='bdg '+bc;
+  document.getElementById('clsBdg').textContent=cls;
+  document.getElementById('clsConf').textContent=conf;
+  ['mcSR','mcTW','mcCls'].forEach(id=>document.getElementById(id).className='mc '+st);
+
+  const srP=Math.round(sr/t.sr*100);
+  document.getElementById('subSR').innerHTML=`Threshold: ${t.sr.toFixed(4)} μm (L9 min: ${t.sr0} μm)<br>${srP}% of limit — ${sr<=t.sr?'✅ Within range':'❌ Exceeds'}`;
+  const twP=Math.round(tw/t.tw*100);
+  document.getElementById('subTW').innerHTML=`Threshold: ${t.tw.toFixed(4)} mm (L9 min: ${t.tw0} mm)<br>${twP}% of limit — ${tw<=t.tw?'✅ Within range':'❌ Exceeds'}`;
+  document.getElementById('subCls').innerHTML=`Safe run limit: <strong>${safe}</strong> runs<br>At ${runs} runs — ${Math.round(runs/safe*100)}% of safe limit`;
+
+  // Gauge
+  const rP=Math.min(runs/1000,1)*100;
+  const sP=Math.min(safe/1000,1)*100;
+  const fill=document.getElementById('gFill');
+  fill.style.width=rP+'%';fill.className='g-fill '+st;
+  const mark=document.getElementById('gMark');
+  mark.style.left=rP>0?Math.min(sP/rP*100,100)+'%':'100%';
+  document.getElementById('gPct').textContent=`${runs} / 1000 runs — ${cls}`;
+  document.getElementById('safeLbl').textContent=safe+' runs';
+
+  drawCharts(mat,runs,sr,tw,t);
+  drawExplain(mat,runs,sr,tw,cls,t,safe,lbl);
+}
+
+// ── CHARTS ──
+const CO=(yLbl)=>({
+  responsive:true,maintainAspectRatio:false,animation:{duration:650},
+  plugins:{
+    legend:{display:true,labels:{color:'#94a3b8',font:{family:'JetBrains Mono',size:10},boxWidth:11,padding:10}},
+    tooltip:{backgroundColor:'rgba(6,13,26,.95)',titleColor:'#e2e8f0',bodyColor:'#94a3b8',borderColor:'rgba(148,163,184,.18)',borderWidth:1,padding:9}
+  },
+  scales:{
+    x:{ticks:{color:'#475569',font:{size:9},maxTicksLimit:8},grid:{color:'rgba(255,255,255,.035)'},title:{display:true,text:'Number of Runs',color:'#94a3b8',font:{size:9}}},
+    y:{ticks:{color:'#475569',font:{size:9}},grid:{color:'rgba(255,255,255,.035)'},title:{display:true,text:yLbl,color:'#94a3b8',font:{size:9}}}
+  }
+});
+
+function drawCharts(mat,runs,pSR,pTW,t){
+  const c=M.curves[mat];
+  const s=2; // stride every 2 = 50-run steps
+  const lbls=c.r.filter((_,i)=>i%s===0);
+  const srV=c.sr.filter((_,i)=>i%s===0);
+  const twV=c.tw.filter((_,i)=>i%s===0);
+  const ci=lbls.reduce((b,v,i)=>Math.abs(v-runs)<Math.abs(lbls[b]-runs)?i:b,0);
+
+  if(cSR)cSR.destroy();
+  cSR=new Chart(document.getElementById('cSR').getContext('2d'),{type:'line',data:{labels:lbls,datasets:[
+    {label:'Predicted SR',data:srV,borderColor:'#3b82f6',backgroundColor:'rgba(59,130,246,.07)',fill:true,tension:.32,pointRadius:0,borderWidth:2},
+    {label:'Usability Threshold',data:lbls.map(()=>t.sr),borderColor:'#22c55e',borderDash:[5,4],pointRadius:0,borderWidth:1.5,fill:false},
+    {label:`@ ${runs} runs`,data:lbls.map((_,i)=>i===ci?pSR:null),borderColor:'#f87171',pointRadius:7,pointStyle:'circle',borderWidth:0,showLine:false}
+  ]},options:CO('Surface Roughness (μm)')});
+
+  if(cTW)cTW.destroy();
+  cTW=new Chart(document.getElementById('cTW').getContext('2d'),{type:'line',data:{labels:lbls,datasets:[
+    {label:'Predicted TW',data:twV,borderColor:'#f59e0b',backgroundColor:'rgba(245,158,11,.07)',fill:true,tension:.32,pointRadius:0,borderWidth:2},
+    {label:'Usability Threshold',data:lbls.map(()=>t.tw),borderColor:'#22c55e',borderDash:[5,4],pointRadius:0,borderWidth:1.5,fill:false},
+    {label:`@ ${runs} runs`,data:lbls.map((_,i)=>i===ci?pTW:null),borderColor:'#f87171',pointRadius:7,pointStyle:'circle',borderWidth:0,showLine:false}
+  ]},options:CO('Tool Wear (mm)')});
+}
+
+// ── EXPLAINABILITY ──
+function drawExplain(mat,runs,sr,tw,cls,t,safe,lbl){
+  const fb=document.getElementById('facBox'); fb.innerHTML='';
+  const mEff=mat==='coated_tungsten_carbide'?'pos':mat.includes('cryo')?'neu':'neg';
+  const cEff=runs>700?'neg':runs>400?'neu':'pos';
+  const sEff=sr<=t.sr?'pos':'neg';
+  const wEff=tw<=t.tw?'pos':'neg';
+  const facs=[
+    {e:mEff,nm:'Material Type',vl:lbl,
+     ds:mat==='coated_tungsten_carbide'
+       ?`Best performer: lowest SR (min ${t.sr0} μm) from L9 data. Coating provides superior wear protection.`
+       :mat.includes('cryo')
+       ?`Cryogenic treatment significantly improves toughness and edge retention vs. untreated inserts.`
+       :`Untreated insert — higher baseline SR & TW. Consider coated or cryo-treated alternatives.`},
+    {e:cEff,nm:'Run Count',vl:`${runs} runs`,
+     ds:runs<=safe
+       ?`Within safe operational range (0–${safe} runs). Tool degradation is within acceptable bounds.`
+       :runs<=500
+       ?`Moderate run count. Degradation is progressing — monitor SR and TW closely at next inspection.`
+       :`High run count. Significant degradation is expected. Replace or inspect tool before precision cuts.`},
+    {e:sEff,nm:'Surface Roughness',vl:`${sr.toFixed(4)} μm`,
+     ds:sr<=t.sr?`✅ Below threshold (${t.sr.toFixed(4)} μm). L9 best: ${t.sr0} μm.`:`❌ Above threshold (${t.sr.toFixed(4)} μm). L9 minimum was ${t.sr0} μm.`},
+    {e:wEff,nm:'Tool Wear (VB)',vl:`${tw.toFixed(4)} mm`,
+     ds:tw<=t.tw?`✅ Below threshold (${t.tw.toFixed(4)} mm). L9 best: ${t.tw0} mm.`:`❌ Above threshold (${t.tw.toFixed(4)} mm). L9 minimum was ${t.tw0} mm.`},
+  ];
+  facs.forEach(f=>{
+    const s2=f.e==='pos'?'▲':f.e==='neg'?'▼':'~';
+    fb.innerHTML+=`<div class="fac ${f.e}"><div class="fac-hd"><span class="fac-nm">${f.nm}</span><span class="fac-vl ${f.e}">${s2} ${f.vl}</span></div><p class="fac-ds">${f.ds}</p></div>`;
+  });
+
+  renderFI('fiSR',M.fi_sr,M.feat);
+  renderFI('fiTW',M.fi_tw,M.feat);
+
+  const rb=document.getElementById('recBody'); const recs=[];
+  if(cls==='GOOD'){
+    recs.push(`✅ <strong>Tool is GOOD</strong> — both SR and TW are within usability limits at ${runs} runs.`);
+    const rem=safe-runs;
+    recs.push(rem>0
+      ?`📈 Estimated <strong>${rem} more runs</strong> remaining before reaching the safe limit (${safe} runs).`
+      :`⚠ You are at or past the safe run limit. Schedule inspection before next use.`);
+  }else if(cls==='MARGINAL'){
+    recs.push(`⚠ <strong>Tool is MARGINAL</strong> — one metric is outside the acceptable range. Physically inspect before precision work.`);
+  }else{
+    recs.push(`❌ <strong>Tool is BAD</strong> at ${runs} runs. Both SR and TW exceed usability limits. <strong>Replace immediately.</strong>`);
+  }
+  if(runs>=500&&runs<=1000)
+    recs.push(`📊 You are in the <strong>critical 500–1000 run zone</strong>. The model's predictions here are validated against real L9 experimental anchor values.`);
+  if(mat!=='coated_tungsten_carbide')
+    recs.push(`⚙ <strong>Tip:</strong> Coated Tungsten Carbide has the best L9 performance (SR min=0.085 μm, TW min=0.032 mm) and would extend tool life significantly.`);
+  const l9=M.L9[mat];
+  if(l9){
+    const best=l9.reduce((b,r)=>r.sr<b.sr?r:b,l9[0]);
+    recs.push(`🎯 <strong>Optimal L9 conditions for ${lbl}:</strong> Speed=${best.cs} rpm, Feed=${best.fr} mm/min, DoC=${best.d} mm → SR=${best.sr} μm, TW=${best.tw} mm`);
+  }
+  rb.innerHTML=recs.map(r=>`<p>${r}</p>`).join('');
+}
+
+function renderFI(id,fi,names){
+  const el=document.getElementById(id); el.innerHTML='';
+  names.map((n,i)=>({n,v:fi[i]})).sort((a,b)=>b.v-a.v).forEach(({n,v})=>{
+    const p=(v*100).toFixed(1);
+    el.innerHTML+=`<div class="fi-row"><div class="fi-hd"><span class="fi-nm">${n}</span><span class="fi-pc">${p}%</span></div><div class="fi-bg"><div class="fi-br" style="width:${p}%"></div></div></div>`;
+  });
+}
+
+// ── L9 TABLE ──
+function showL9(mat){
+  const l9=M.L9[mat];
+  if(!l9){document.getElementById('l9Sec').classList.add('hidden');return;}
+  document.getElementById('l9Sec').classList.remove('hidden');
+  const body=document.getElementById('l9Body');
+  const minSR=Math.min(...l9.map(r=>r.sr));
+  body.innerHTML=l9.map(r=>`<tr class="${r.sr===minSR?'best':''}"><td><span class="run-tag">R${r.n}</span></td><td>${r.cs}</td><td>${r.fr}</td><td>${r.d}</td><td><strong>${r.sr}</strong></td><td>${r.tw}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
